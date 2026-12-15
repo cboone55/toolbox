@@ -195,9 +195,22 @@ function table(t){
   return tb;
 }
 
+/* Print a clean page (worksheets, charts, sheets). A hidden frame works in the Home Screen app too, where pop-ups don't. */
+function printDoc(title, body, css){
+  var html = '<!doctype html><html><head><meta charset="utf-8"><title>' + esc(title || 'Print') + '</title><style>@page{margin:14mm}body{font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:0}h1{font-size:22px;margin:0 0 6px}h2{font-size:17px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #888;padding:6px 8px;text-align:left;vertical-align:top}.pb{page-break-before:always;break-before:page}.muted{color:#555;font-size:13px}' + (css || '') + '</style></head><body>' + body + '</body></html>';
+  var f = document.createElement('iframe'); f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0';
+  document.body.appendChild(f);
+  var d = f.contentWindow.document; d.open(); d.write(html); d.close();
+  setTimeout(function(){
+    try { f.contentWindow.focus(); f.contentWindow.print(); }
+    catch(e){ var w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups to print'); return; } w.document.write(html); w.document.close(); w.print(); }
+    setTimeout(function(){ f.remove(); }, 60000);
+  }, 250);
+}
+
 var H = TB.h = {el: el, esc: esc, toast: toast, copy: copy, save: save, download: download, size: size, n: n, money: money, num: num, store: store,
   debounce: debounce, blob: blobOf, loadImg: loadImg, canvas: canvas, base: base, readText: readText, readBuf: readBuf, loadScript: loadScript,
-  form: form, defaults: defaults, stats: stats, table: table, touch: touch, cur: CUR};
+  form: form, defaults: defaults, stats: stats, table: table, touch: touch, cur: CUR, print: printDoc};
 
 /* ---------- runners ---------- */
 var R = TB.runners = {};
@@ -353,6 +366,71 @@ R.file = function(root, d){
 
 R.custom = function(root, d){ d.mount(root, H, store(d.id)); };
 
+/* ---------- hand-off: the smart box passes a file or text straight into the tool you pick ---------- */
+function idb(){ return new Promise(function(res, rej){ if (!window.indexedDB) return rej(new Error('no idb')); var r = indexedDB.open('toolbox', 1); r.onupgradeneeded = function(){ r.result.createObjectStore('kv'); }; r.onsuccess = function(){ res(r.result); }; r.onerror = function(){ rej(r.error); }; }); }
+function kv(mode, key, val){ return idb().then(function(db){ return new Promise(function(res, rej){ var tx = db.transaction('kv', mode), st = tx.objectStore('kv'), q = mode === 'readonly' ? st.get(key) : val === undefined ? st.delete(key) : st.put(val, key); tx.oncomplete = function(){ res(q.result); db.close(); }; tx.onerror = function(){ rej(tx.error); }; }); }); }
+TB.hand = {
+  put: function(x, key){ x.at = Date.now(); return kv('readwrite', key || 'hand', x); },
+  take: function(key){ key = key || 'hand'; return kv('readonly', key).then(function(x){ kv('readwrite', key); return x && Date.now() - x.at < 36e5 ? x : null; }, function(){ return null; }); }
+};
+function setFiles(inp, files){
+  try { var dt = new DataTransfer(); files.forEach(function(f){ dt.items.add(f instanceof File ? f : new File([f], f.name || 'file', {type: f.type})); }); inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true})); return true; } catch(e){ return false; }
+}
+function handIn(root){
+  TB.hand.take().then(function(x){
+    if (!x) return;
+    var inp = root.querySelector('input[type=file]');
+    if (x.files && x.files.length && inp) { var fs = inp.multiple ? x.files : x.files.slice(0, 1); if (setFiles(inp, fs)) toast(fs.length > 1 ? fs.length + ' files added' : 'Added ' + (fs[0].name || 'your file')); return; }
+    if (x.text) {
+      var ta = [].filter.call(root.querySelectorAll('textarea, input[type=text], input:not([type])'), function(e){ return !e.readOnly && !e.disabled; })[0];
+      if (ta) { ta.value = x.text; ta.dispatchEvent(new Event('input', {bubbles: true})); ta.dispatchEvent(new Event('change', {bubbles: true})); toast('Your text is in'); }
+    }
+  });
+}
+TB.setFiles = setFiles;
+
+/* ---------- saved and recent tools ---------- */
+function ls(k){ try { return JSON.parse(localStorage.getItem(k) || '[]'); } catch(e){ return []; } }
+function lsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+TB.saved = function(){ return ls('tb.fav'); };
+TB.recent = function(){ return ls('tb.recent'); };
+function favBtn(id){
+  var on = TB.saved().indexOf(id) >= 0;
+  var b = el('button', {class: 'fav', type: 'button', 'aria-pressed': on ? 'true' : 'false', 'aria-label': 'Save to My tools'});
+  function paint(){ var on = b.getAttribute('aria-pressed') === 'true'; b.textContent = on ? '★ Saved' : '☆ Save'; }
+  b.addEventListener('click', function(){
+    var f = TB.saved().filter(function(x){ return x !== id; }), on = b.getAttribute('aria-pressed') !== 'true';
+    if (on) f.unshift(id); lsSet('tb.fav', f.slice(0, 40)); b.setAttribute('aria-pressed', on ? 'true' : 'false'); paint();
+    toast(on ? 'Saved. It shows first on the Toolbox home.' : 'Removed from My tools');
+  });
+  paint();
+  return b;
+}
+
+/* ---------- app: offline copy and Add to Home Screen ---------- */
+TB.standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+if (TB.standalone) document.documentElement.classList.add('app');
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !/[?&]nosw/.test(location.search))
+  window.addEventListener('load', function(){ navigator.serviceWorker.register(TB.base + '/sw.js', {scope: TB.base + '/'}).catch(function(){}); });
+window.addEventListener('beforeinstallprompt', function(e){ e.preventDefault(); TB.installEvt = e; document.dispatchEvent(new Event('tb-install')); });
+
+/* Home card: Android gets the browser's own install prompt, iPhone gets the two taps to make. */
+TB.getApp = function(){
+  var c = document.getElementById('getapp'); if (!c || TB.standalone || ls('tb.appx') === 1) return;
+  var ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var btn = document.getElementById('getappbtn'), txt = c.querySelector('span');
+  function show(){ c.classList.remove('hide'); }
+  if (ios) show(); else if (TB.installEvt) show(); else document.addEventListener('tb-install', show);
+  btn.addEventListener('click', function(){
+    if (TB.installEvt) { TB.installEvt.prompt(); TB.installEvt.userChoice.then(function(r){ if (r.outcome === 'accepted') c.classList.add('hide'); TB.installEvt = null; }); return; }
+    var safari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+    txt.innerHTML = safari ? '1. Tap the <b>Share</b> button <span aria-hidden="true">(□↑)</span> at the bottom of Safari.<br>2. Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.'
+      : '1. Tap the <b>Share</b> button <span aria-hidden="true">(□↑)</span> in your browser.<br>2. Tap <b>Add to Home Screen</b>. If it is not there, open this page in Safari first.';
+    btn.classList.add('hide');
+  });
+  document.getElementById('getappx').addEventListener('click', function(){ c.classList.add('hide'); lsSet('tb.appx', 1); });
+};
+
 /* ---------- mount + home search ---------- */
 TB.mount = function(id){
   var d = TB.defs[id], root = document.getElementById('tool');
@@ -360,19 +438,43 @@ TB.mount = function(id){
   root.replaceChildren();
   try { R[d.type](root, d); }
   catch(e){ root.appendChild(el('p', {class: 'err', text: 'This tool could not start in this browser: ' + e.message})); }
-  try { var r = JSON.parse(localStorage.getItem('tb.recent') || '[]').filter(function(x){ return x !== id; }); r.unshift(id); localStorage.setItem('tb.recent', JSON.stringify(r.slice(0, 8))); } catch(e){}
+  var h1 = document.querySelector('main h1');
+  if (h1 && !document.querySelector('.fav')) h1.parentNode.insertBefore(el('div', {class: 'favrow'}, favBtn(id)), h1.nextSibling);
+  if (location.hash === '#in') { try { history.replaceState(null, '', location.pathname + location.search); } catch(e){} setTimeout(function(){ handIn(root); }, 60); }
+  var r = TB.recent().filter(function(x){ return x !== id; }); r.unshift(id); lsSet('tb.recent', r.slice(0, 12));
 };
 
+var STOP = ' a an the to of for and or my me i in on at with from by is it this that how do does can make get want need what which into some your you please help using use online free tool tools ';
+function stem(w){ return w.length > 4 ? w.replace(/(ings|ing|ers|er|ies|es|s|ed)$/, '') : w; }
 TB.home = function(){
-  var q = document.getElementById('q'), cards = [].slice.call(document.querySelectorAll('[data-t]')), cats = [].slice.call(document.querySelectorAll('.cat')), empty = document.getElementById('empty');
+  var q = document.getElementById('q'), cards = [].slice.call(document.querySelectorAll('section.cat [data-t]')), cats = [].slice.call(document.querySelectorAll('section.cat')), empty = document.getElementById('empty');
+  var best = document.getElementById('best'), bestGrid = best && best.querySelector('.grid');
   var aud = 'a', conv = null, convBox = document.getElementById('convhits');
   function norm(s){ return s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function query(){ return TB.smartQuery ? TB.smartQuery() : q.value; }
   function apply(){
-    var words = norm(q.value).split(' ').filter(Boolean), shown = 0;
+    var words = norm(query()).split(' ').filter(Boolean), shown = 0;
     cards.forEach(function(c){
       var hay = c.getAttribute('data-t'), ok = (aud === 'a' || c.getAttribute('data-a').indexOf(aud) >= 0) && words.every(function(w){ return hay.indexOf(w) >= 0; });
       c.classList.toggle('hide', !ok); if (ok) shown++;
     });
+    /* plain-language questions ("how do i make my pdf smaller") rarely match every word: rank by the words that matter */
+    if (bestGrid) {
+      bestGrid.replaceChildren();
+      var key = words.filter(function(w){ return STOP.indexOf(' ' + w + ' ') < 0; }).map(stem);
+      if (key.length) {
+        var seen = {}, sc = cards.map(function(c){
+          var hay = c.getAttribute('data-t'), name = (c.querySelector('b') || {}).textContent || '', nm = norm(name), s = 0;
+          if (aud !== 'a' && c.getAttribute('data-a').indexOf(aud) < 0) return null;
+          key.forEach(function(w){ if (nm.indexOf(w) >= 0) s += 3; else if (hay.indexOf(' ' + w) >= 0 || hay.indexOf(w) === 0) s += 2; else if (w.length > 3 && hay.indexOf(w) >= 0) s += 1; });
+          return s ? [s - nm.length / 400, c] : null;
+        }).filter(Boolean).sort(function(a, b){ return b[0] - a[0]; });
+        var top = sc.length ? sc[0][0] : 0;
+        sc.forEach(function(x){ var href = x[1].getAttribute('href'); if (bestGrid.children.length < 6 && x[0] >= top * .5 && !seen[href]) { seen[href] = 1; var cl = x[1].cloneNode(true); cl.classList.remove('hide'); bestGrid.appendChild(cl); } });
+      }
+      best.classList.toggle('hide', !bestGrid.children.length);
+      shown += bestGrid.children.length;
+    }
     cats.forEach(function(c){ c.classList.toggle('hide', !c.querySelector('[data-t]:not(.hide)')); });
     if (convBox) {
       convBox.replaceChildren();
@@ -383,12 +485,14 @@ TB.home = function(){
       }
       convBox.parentNode.classList.toggle('hide', !convBox.children.length);
     }
-    empty.classList.toggle('hide', shown > 0);
-    try { history.replaceState(null, '', q.value ? '?q=' + encodeURIComponent(q.value) : location.pathname); } catch(e){}
+    empty.classList.toggle('hide', shown > 0 || !words.length);
+    var mine = document.getElementById('mine'); if (mine) mine.classList.toggle('hide', !!words.length || !mine.querySelector('.tc'));
   }
+  TB.homeApply = apply;
   var convAsk = 0;
   function loadConv(){ if (conv || convAsk || !convBox) return; convAsk = 1; fetch(TB.base + '/convert/list.json').then(function(r){ return r.json(); }).then(function(j){ conv = j; apply(); }).catch(function(){ convAsk = 0; }); }
-  q.addEventListener('input', function(){ loadConv(); apply(); });
+  TB.loadConv = loadConv;
+  q.addEventListener('input', function(){ loadConv(); if (!TB.smartQuery) apply(); });
   q.addEventListener('focus', loadConv);
   document.querySelectorAll('[data-aud]').forEach(function(b){
     b.addEventListener('click', function(){
@@ -397,6 +501,13 @@ TB.home = function(){
       apply();
     });
   });
+  /* My tools: saved first, then recently used */
+  var mine = document.getElementById('mine');
+  if (mine) {
+    var g = mine.querySelector('.grid'), sv = TB.saved(), ids = sv.concat(TB.recent().filter(function(x){ return sv.indexOf(x) < 0; })).slice(0, 8);
+    ids.forEach(function(id){ var c = document.querySelector('section.cat a.tc[href="' + TB.base + '/' + id + '/"]'); if (c) { var k = c.cloneNode(true); if (sv.indexOf(id) >= 0) k.classList.add('star'); g.appendChild(k); } });
+    mine.classList.toggle('hide', !g.children.length);
+  }
   var p = new URLSearchParams(location.search);
   if (p.get('q')) { q.value = p.get('q'); loadConv(); }
   if (p.has('s') || location.hash === '#search') setTimeout(function(){ q.focus(); }, 50);

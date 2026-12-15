@@ -1,8 +1,8 @@
 # Toolbox
 
-479 free tools for creators, students and work, plus 564 unit-converter pages. Live at https://theboonebros.com/tools/
+508 free tools for school, work and everyday life, plus 564 unit-converter pages. Live at https://theboonebros.com/tools/
 
-Everything runs in the visitor's browser: files are never uploaded, and there are no accounts, ads or trackers. Includes PDF tools (merge, split, compress, sign, fill forms, organize, PDF to images and text), text recognition (OCR) for photos and scans, Word and Excel converters, zip, a QR and barcode scanner, a resume builder, image and video tools, writing and study tools, calculators and more.
+Everything runs in the visitor's browser: files are never uploaded, and there are no accounts, ads or trackers. Includes PDF tools (merge, split, compress, sign, fill forms, organize, PDF to images and text), text recognition (OCR) for photos and scans, Word and Excel converters, zip, a QR and barcode scanner, a resume builder, image and video tools, writing and study tools, calculators and more. The home page has a smart box: drop a file or type anything and it points out problems (a photo with its location saved, a scanned PDF, spelling slips, a suspicious link) and opens the right tool with your file already in it. It installs as a Home Screen app and works offline.
 
 ## Build and run
 
@@ -25,3 +25,7 @@ To host your own copy at the root of your own site: `TB_BASE='' TB_SITE=https://
 ## Licence
 
 The Toolbox's own code is MIT (see LICENSE). Libraries in `src/vendor/` keep their own licences. The Boone Bros. name and logo are not part of the licence: if you host a copy, use your own name, privacy page and terms.
+
+## Tests
+
+Playwright checks are in `test/` (see `test/README.md`): every tool page is fed real typing or a real file.

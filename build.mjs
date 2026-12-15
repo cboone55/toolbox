@@ -14,7 +14,9 @@ const CATS = [
   ['text', 'Writing & text', '✍️', '#fff0c8'], ['study', 'Study & school', '🎓', '#dcecff'], ['math', 'Math', '➗', '#d9f4f0'],
   ['money', 'Money & work', '💼', '#e3f5d6'], ['time', 'Time & dates', '⏱️', '#ffe9d1'], ['pdf', 'PDF & files', '📄', '#ffdcdc'],
   ['dev', 'Code & data', '🧩', '#e4e7ff'], ['health', 'Health & fitness', '💪', '#e0f2e6'], ['home', 'Home & kitchen', '🏡', '#fbeedd'], ['random', 'Random & fun', '🎲', '#fbe1f4'], ['convert', 'Unit converters', '📏', '#dff3ea']];
-const AUD = [['a', 'Everyone'], ['c', 'Creators'], ['s', 'Students'], ['w', 'Work']];
+const AUD = [['a', 'Everyone'], ['s', 'Students'], ['t', 'Teachers'], ['w', 'Work'], ['c', 'Creators']];
+// Older tools that suit teachers too (new classroom tools carry 't' in their own aud).
+const TEACH = new Set(['random-name-picker', 'team-generator', 'grade-curve', 'math-worksheet', 'bingo-card', 'bingo-caller', 'attendance-calculator', 'percent-to-letter-grade', 'grade-calculator', 'test-score-calculator', 'flashcards', 'times-tables', 'timer', 'stopwatch', 'countdown', 'spin-the-wheel', 'dice-roller', 'coin-flip', 'icebreaker-questions', 'writing-prompt', 'drawing-prompt', 'readability', 'word-counter', 'text-to-speech', 'qr-code-generator', 'calendar-maker', 'class-schedule-maker', 'pdf-to-text', 'image-to-text', 'scan-to-pdf', 'merge-pdf', 'compress-pdf', 'citation-generator', 'tally-counter', 'scoreboard', 'kitchen-timers', 'interval-timer', 'would-you-rather', 'random-number', 'shuffle-list', 'periodic-table', 'multiplication-table']);
 const RESERVED = new Set(['a', 'c', 'convert', 'terms', 'privacy', 'about']);
 
 // ---- read tools
@@ -46,6 +48,9 @@ const CSS = asset(SRC + '/core.css', '/a/core.css'), CORE = asset(SRC + '/core.j
 const TFILE = {}; for (const f of toolFiles) TFILE[f] = asset(SRC + '/tools/' + f, '/a/t-' + f);
 fs.cpSync(SRC + '/vendor', OUT + '/a/v', {recursive: true});
 fs.copyFileSync(SRC + '/fav.svg', OUT + '/fav.svg'); fs.copyFileSync(SRC + '/og.png', OUT + '/a/og.png');
+for (const f of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png']) fs.copyFileSync(SRC + '/' + f, OUT + '/a/' + f);
+const SMART = asset(SRC + '/smart.js', '/a/smart.js');
+const FILES = JSON.stringify(Object.fromEntries(Object.entries(TFILE).map(([k, v]) => [k, v])));
 
 // ---- page shell
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
@@ -63,7 +68,7 @@ function page({title, desc, url, body, scripts = '', h1}){
 ${INDEX ? '' : '<meta name="robots" content="noindex,nofollow">\n'}<link rel="canonical" href="${SITE}${BASE}${url}">
 <meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${SITE}${BASE}${url}"><meta property="og:site_name" content="${NAME}"><meta property="og:type" content="website"><meta property="og:image" content="${SITE}${BASE}/a/og.png"><meta name="twitter:card" content="summary_large_image">${BASE ? `<meta name="tb-base" content="${BASE}">` : ''}
 <meta name="theme-color" content="#f5f3ef" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
-<link rel="icon" href="/fav.svg" type="image/svg+xml">
+<link rel="icon" href="/fav.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/a/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Toolbox"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="stylesheet" href="${CSS}">
 </head>
 <body>
@@ -78,7 +83,7 @@ ${scripts}</body>
 }
 function card(d){
   const c = catOf(d.cat), hay = (d.name + ' ' + d.desc + ' ' + (d.kw || '') + ' ' + c[1]).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ');
-  return `<a class="tc" href="/${d.id}/" data-t="${esc(hay)}" data-a="${esc(d.aud || 'csw')}"><div class="ti" style="--tint:${c[3]}" aria-hidden="true">${d.ic}</div><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span></div></a>`;
+  return `<a class="tc" href="/${d.id}/" data-t="${esc(hay)}" data-a="${esc((d.aud || 'csw') + (TEACH.has(d.id) ? 't' : ''))}"><div class="ti" style="--tint:${c[3]}" aria-hidden="true">${d.ic}</div><div><b>${esc(d.name)}</b><span>${esc(d.desc)}</span></div></a>`;
 }
 function based(html){ return BASE ? html.replace(/((?:href|src|action)=")\/(?!\/)/g, '$1' + BASE + '/').replace(/href="~\//g, 'href="/') : html; }
 function write(rel, html){ const p = OUT + rel + (rel.endsWith('/') ? 'index.html' : ''); fs.mkdirSync(path.dirname(p), {recursive: true}); fs.writeFileSync(p, based(html)); }
@@ -95,9 +100,15 @@ const pslugs = new Set(); for (const p of pairs) { if (pslugs.has(p.slug)) throw
 // ---- home
 const live = defs.filter(d => !d.hidden);
 const total = live.length;
-let home = `<section class="hero"><h1>Free tools that just work.</h1><p class="lead">${total} tools for creators, students and work, plus ${pairs.length} unit converters. No sign-up, no ads, no uploads: everything runs on your device.</p>
-<div class="search"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 16l6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg><input id="q" type="search" placeholder="What do you need to do?" aria-label="Search tools" autocomplete="off" enterkeyhint="search"></div>
+const TRY = [['20% of 85', '20% of 85'], ['5 km to miles', '5 km to miles'], ['days until christmas', 'Days until Christmas'], ['https://paypal-login-secure.com/verify', 'A link to check'], ['their going to recieve the the package tommorow', 'Check my writing'], ['(3+4)*12/7', '(3+4)×12÷7']];
+let home = `<section class="hero"><h1>Drop it here. Get it done.</h1><p class="lead">Drop a file, paste text or type what you need. The Toolbox spots problems and picks the right tool. ${total} free tools, nothing uploaded.</p>
+<div class="smart"><svg class="smi" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M16 16l6 6" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg><textarea id="q" rows="1" placeholder="Drop a file, paste text, or type: merge PDFs, 15% of 60…" aria-label="Type, paste or search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></textarea><div class="smbar" id="smbar"></div><div class="drop" aria-hidden="true">Drop it anywhere</div></div>
+<div class="try"><span>Try:</span>${TRY.map(([v, t]) => `<button type="button" class="chip sm" data-try="${esc(v)}">${esc(t)}</button>`).join('')}</div>
+<div id="smart" class="smart-res hide" aria-live="polite"></div>
 <div class="chips" role="group" aria-label="Show tools for">${AUD.map(([k, t], i) => `<button class="chip" type="button" data-aud="${k}" aria-pressed="${i ? 'false' : 'true'}">${t}</button>`).join('')}</div></section>
+<section class="app-card hide" id="getapp"><div class="ti" aria-hidden="true">📲</div><div><b>Get the Toolbox app</b><span>Free, no store needed. Opens from your Home Screen, works offline once you've used a tool.</span></div><button class="btn sm" type="button" id="getappbtn">Add it</button><button class="x" type="button" aria-label="Not now" id="getappx">×</button></section>
+<section class="mine hide" id="mine"><h2>My tools</h2><div class="grid"></div></section>
+<section class="best hide" id="best"><h2>Best matches</h2><div class="grid"></div></section>
 <section class="cat hide"><h2>Unit converters</h2><div class="grid" id="convhits"></div></section>
 <p class="empty hide" id="empty">No tool for that yet. Try other words, or <a href="mailto:support@theboonebros.com?subject=Tool%20idea">tell us what you need</a>.</p>
 `;
@@ -106,7 +117,7 @@ for (const [cid, cname, cic] of CATS) {
   home += `<section class="cat"><h2><span aria-hidden="true">${cic}</span><a href="/c/${cid}/">${cname}</a> <small>${ts.length}</small></h2><div class="grid">${ts.map(card).join('')}</div></section>\n`;
 }
 write('/', page({title: `${NAME}: ${total} free tools for creators, students and work`, desc: `${total} free online tools: shrink videos, resize photos, count words, cite sources, merge PDFs, make QR codes and more. No sign-up, no ads, nothing uploaded.`, url: '/', body: home,
-  scripts: `<script src="${CORE}"></script><script>TB.home()</script>\n`}));
+  scripts: `<script src="${CORE}"></script><script src="${TFILE['convert.js']}"></script><script src="${SMART}"></script><script>TB.files=${FILES};TB.home();TB.smart();TB.getApp()</script>\n`}));
 
 // ---- category pages
 for (const [cid, cname, cic] of CATS) {
@@ -166,6 +177,14 @@ for (const f of fs.readdirSync(SRC + '/pages')) {
 }
 if (!BASE) fs.writeFileSync(OUT + '/404.html', page({title: `Not found · ${NAME}`, desc: 'That page is not here.', url: '/404', body: `<h1>Not here</h1><p class="lead">That page doesn't exist. Try searching for the tool you need.</p><p><a class="btn" href="/?s">Search all tools</a></p>`}));
 if (!BASE) fs.writeFileSync(OUT + '/robots.txt', INDEX ? `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n` : 'User-agent: *\nDisallow: /\n');
+// ---- app: manifest, offline worker
+const SCOPE = (BASE || '') + '/';
+fs.writeFileSync(OUT + '/manifest.webmanifest', JSON.stringify({name: NAME + ': free tools', short_name: NAME, description: `${total} free tools for school, work and everyday life. Drop a file or type anything.`, id: SCOPE, start_url: SCOPE + '?app=1', scope: SCOPE, display: 'standalone', background_color: '#f5f3ef', theme_color: '#ff6a3d',
+  icons: [{src: SCOPE + 'a/icon-192.png', sizes: '192x192', type: 'image/png'}, {src: SCOPE + 'a/icon-512.png', sizes: '512x512', type: 'image/png'}, {src: SCOPE + 'a/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable'}],
+  share_target: {action: SCOPE + 'share-in/', method: 'POST', enctype: 'multipart/form-data', params: {title: 'title', text: 'text', url: 'url', files: [{name: 'files', accept: ['*/*', 'image/*', 'application/pdf', 'video/*', 'audio/*', '.docx', '.xlsx', '.csv', '.txt']}]}},
+  shortcuts: [{name: 'Compress PDF', url: SCOPE + 'compress-pdf/'}, {name: 'Word counter', url: SCOPE + 'word-counter/'}, {name: 'Calculator', url: SCOPE + 'calculator/'}]}, null, 1));
+const VERSION = crypto.createHash('sha1').update(JSON.stringify(ver)).digest('hex').slice(0, 10);
+fs.writeFileSync(OUT + '/sw.js', fs.readFileSync(SRC + '/sw.js', 'utf8').replace('__VERSION__', VERSION).replace(/__SCOPE__/g, SCOPE).replace('__SHELL__', JSON.stringify([SCOPE, BASE + CSS, BASE + CORE, BASE + SMART, BASE + TFILE['convert.js'], SCOPE + 'a/icon-192.png', SCOPE + 'offline/'])));
 const urls = ['/', '/convert/', ...CATS.map(c => `/c/${c[0]}/`), ...defs.map(d => `/${d.id}/`), ...pairs.map(p => `/convert/${p.slug}/`)];
 fs.writeFileSync(OUT + '/sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `<url><loc>${SITE}${BASE}${u}</loc></url>`).join('\n')}\n</urlset>\n`);
 if (!BASE) fs.writeFileSync(OUT + '/_headers', `/*
