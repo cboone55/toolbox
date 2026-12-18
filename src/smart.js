@@ -160,7 +160,7 @@ function writing(t){
   if (!finds.length) finds.push({k: 'ok', t: 'No spelling slips, repeated words or spacing problems found'});
   var gl = grade < 1 ? 'Very easy' : grade < 6 ? 'Easy (about grade ' + Math.round(grade) + ')' : grade < 9 ? 'Plain English (grade ' + Math.round(grade) + ')' : grade < 13 ? 'Grade ' + Math.round(grade) + ' (high school)' : 'College level';
   return {ic: '✍️', title: 'Your writing', stats: [['Words', fmt(wc, 0)], ['Characters', fmt(t.length, 0)], ['Sentences', fmt(sents.length, 0)], ['Reading time', wc < 238 ? Math.max(1, Math.round(wc / 238 * 60)) + ' sec' : Math.round(wc / 238) + ' min'], ['Speaking time', wc < 150 ? Math.max(1, Math.round(wc / 150 * 60)) + ' sec' : Math.round(wc / 150) + ' min'], ['Reading level', gl]],
-    finds: finds, fixed: fixes ? fixed : null, tools: ['word-counter', 'readability', 'text-to-speech', 'case-converter', 'text-to-word', 'text-to-pdf', 'citation-generator', 'sentence-length', 'filler-words', 'passive-voice', 'text-compare'], pass: true};
+    finds: finds, fixed: fixes ? fixed : null, tools: ['word-counter', 'readability', 'text-to-speech', 'case-converter', 'text-to-word', 'text-to-pdf', 'citation-generator', 'sentence-length', 'filler-words', 'passive-voice', 'text-compare'], pass: true, jobs: true};
 }
 
 /* ---------- links, emails, colours, data ---------- */
@@ -201,7 +201,7 @@ function emails(t){
   if (typo.length) finds.push({k: 'bad', t: 'Likely typo: ' + typo.slice(0, 3).join(', ')});
   if (dup) finds.push({k: 'warn', t: plural(dup, 'duplicate')});
   if (!finds.length) finds.push({k: 'ok', t: list.length > 1 ? 'All ' + list.length + ' addresses look right' : 'Looks like a valid address'});
-  return {ic: '✉️', title: list.length > 1 ? plural(list.length, 'email address', 'email addresses') : list[0], finds: finds, tools: list.length > 1 ? ['email-list-cleaner', 'extract-emails', 'remove-duplicate-lines', 'sort-lines'] : ['email-signature', 'qr-code-generator'], pass: list.length > 1};
+  return {ic: '✉️', title: list.length > 1 ? plural(list.length, 'email address', 'email addresses') : list[0], finds: finds, tools: list.length > 1 ? ['email-list-cleaner', 'extract-emails', 'remove-duplicate-lines', 'sort-lines'] : ['email-signature', 'qr-code-generator'], pass: list.length > 1, jobs: list.length > 1};
 }
 function phone(t){
   var s = t.trim(); if (!/^[+()\d\s.\-]{7,20}$/.test(s)) return null;
@@ -277,7 +277,7 @@ function list(t){
   var seen = {}, dup = []; items.forEach(function(l){ var k = l.toLowerCase(); if (seen[k] && dup.indexOf(l) < 0) dup.push(l); seen[k] = 1; });
   var finds = []; if (dup.length) finds.push({k: 'warn', t: plural(dup.length, 'item') + ' listed twice: ' + dup.slice(0, 3).join(', ')}); if (lines.length !== items.length) finds.push({k: 'info', t: plural(lines.length - items.length, 'empty line')});
   if (!finds.length) finds.push({k: 'ok', t: 'No duplicates'});
-  return {ic: '📋', title: 'A list of ' + items.length, finds: finds, tools: ['random-name-picker', 'team-generator', 'shuffle-list', 'sort-lines', 'remove-duplicate-lines', 'list-to-commas', 'secret-santa', 'seating-chart'], pass: true};
+  return {ic: '📋', title: 'A list of ' + items.length, finds: finds, tools: ['random-name-picker', 'team-generator', 'shuffle-list', 'sort-lines', 'remove-duplicate-lines', 'list-to-commas', 'secret-santa', 'seating-chart'], pass: true, jobs: true};
 }
 
 /* ---------- text: try each reader in turn ---------- */
@@ -395,6 +395,12 @@ function show(r){
     if (r.link) panel.appendChild(el('p', {class: 'sm-more'}, el('a', {href: r.link, text: 'Full converter and table →'})));
   }
   if (r.node) panel.appendChild(r.node);
+  if (r.mount) panel.appendChild(inlineTool(r.mount));
+  if (r.jobs && state.text && /\S\s+\S/.test(state.text.trim()) && TB.textJobs) {
+    var jobs = el('div', {class: 'jobs', role: 'group', 'aria-label': 'Do something with this text'}), spot = el('div');
+    TB.textJobs.forEach(function(j){ if (!card(j[2])) return; jobs.appendChild(el('button', {class: 'chip sm', type: 'button', onclick: function(){ var t = state.text; jobs.querySelectorAll('button').forEach(function(b){ b.setAttribute('aria-pressed', 'false'); }); this.setAttribute('aria-pressed', 'true'); spot.replaceChildren(inlineTool({id: j[2], o: j[3], input: t})); }}, el('b', {'aria-hidden': 'true', text: j[0]}), ' ' + j[1])); });
+    panel.appendChild(el('h3', {class: 'sm-h', text: 'Do it now'})); panel.appendChild(jobs); panel.appendChild(spot);
+  }
   if (r.stats && r.stats.length) panel.appendChild(h.stats(r.stats.map(function(x){ return [x[0], x[1], false]; })));
   if (r.list) panel.appendChild(el('ul', {class: 'sm-list'}, r.list.slice(0, 12).map(function(t){ return el('li', {text: t}); })));
   if (r.finds && r.finds.length) {
@@ -422,13 +428,47 @@ function show(r){
   }
 }
 
+/* ---------- run the real tool right here, already filled in ---------- */
+function toolUrl(m){
+  var c = card(m.id), q = [], k; if (!c) return '#';
+  for (k in m.o || {}) { var v = m.o[k]; if (k === 'go') continue; if (typeof v === 'boolean') v = v ? 1 : 0; q.push(encodeURIComponent(k) + '=' + encodeURIComponent(v)); }
+  if (m.input && m.input.length < 1500) q.push('in=' + encodeURIComponent(m.input));
+  return c.getAttribute('href') + (q.length ? '?' + q.join('&') : '');
+}
+function inlineTool(m){
+  var c = card(m.id), box = el('div', {class: 'inline-tool'}), body = el('div', {class: 'it-body'}, el('p', {class: 'status', text: 'Opening ' + (c ? c.querySelector('b').textContent : 'the tool') + '…'}));
+  var name = c ? c.querySelector('b').textContent : m.id, ic = c ? c.querySelector('.ti').textContent : '✦';
+  box.appendChild(el('div', {class: 'it-head'}, el('span', {class: 'ti', 'aria-hidden': 'true', text: ic}), el('b', {text: name}), el('a', {class: 'btn g sm', href: toolUrl(m), text: 'Full page ↗'})));
+  box.appendChild(body);
+  var files = (TB.tf || {})[m.id] || [];
+  files.reduce(function(pr, f){ return pr.then(function(){ return loadTool(f); }); }, Promise.resolve()).then(function(){
+    var d = TB.defs[m.id]; if (!d) throw new Error('missing');
+    var root = el('div'); body.replaceChildren(root);
+    TB.place(root, m.id, m.o, m.input);
+    if (m.autoTap) { var b = [].filter.call(root.querySelectorAll('button'), function(x){ return x.textContent.trim() === m.autoTap; })[0]; if (b) setTimeout(function(){ b.click(); }, 120); }
+  }).catch(function(){ body.replaceChildren(el('p', {class: 'note'}, 'Tap ', el('a', {href: toolUrl(m), text: 'Full page'}), ' to open it.')); });
+  return box;
+}
+var lastDo = '';
+
 /* ---------- the box ---------- */
 function fit(){ q.style.height = 'auto'; q.style.height = Math.min(q.scrollHeight + 2, 320) + 'px'; }
 function setMode(m){ mode = m; document.body.classList.toggle('sm-on', m !== 'search'); }
 function run(){
   var t = q.value, my = ++seq;
   state.files = null; state.text = t;
-  var r = null; try { r = readText(t); } catch(e){ r = null; }
+  var r = null, dz = null;
+  try { dz = TB.doIntent ? TB.doIntent(t) : null; } catch(e){ dz = null; }
+  if (dz && card(dz.id)) {
+    state.text = dz.input || '';
+    var sig = JSON.stringify(dz); setMode('text'); clearBtn.classList.remove('hide'); TB.homeApply && TB.homeApply();
+    if (sig === lastDo && !panel.classList.contains('hide')) return my;
+    lastDo = sig; var cd = card(dz.id);
+    show({ic: cd.querySelector('.ti').textContent, title: dz.title || cd.querySelector('b').textContent, sub: dz.sub || (dz.text ? 'Here it is. Copy it or change anything below.' : 'Filled in for you. Change anything below.'), mount: dz});
+    return my;
+  }
+  lastDo = '';
+  try { r = readText(t); } catch(e){ r = null; }
   if (r) { if (!r.pass) state.text = ''; setMode('text'); show(r); }
   else { setMode('search'); show(null); state.text = ''; }
   clearBtn.classList.toggle('hide', !t);
@@ -468,5 +508,5 @@ TB.smart = function(){
   if (p.has('shared')) TB.hand.take('shared').then(function(x){ if (x && x.files && x.files.length) takeFiles(x.files); else if (x && x.text) { q.value = x.text; fit(); run(); } });
   fit(); run();
 };
-TB.smartRead = readText; TB.smartCalc = calc;
+TB.smartRead = readText; TB.smartCalc = calc; TB.smartDate = parseDate;
 })();

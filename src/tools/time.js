@@ -76,7 +76,7 @@ add({id: 'stopwatch', name: 'Stopwatch', cat: 'time', ic: '⏱️', aud: 'csw', 
 add({id: 'timer', name: 'Countdown timer', cat: 'time', ic: '⏲️', aud: 'csw', kw: 'timer online countdown minutes alarm kitchen timer',
   desc: 'Set a timer in one tap (1, 5, 10, 25 minutes or any time) with a chime when it ends.', type: 'custom',
   mount: function(root, h, st){
-    var left = (st.get().m || 5) * 60000, end = 0, int = null, big = h.el('div', {class: 'big-out', style: 'font-size:clamp(48px,15vw,84px);font-variant-numeric:tabular-nums'});
+    var s0 = st.get(), left = (h.num(s0.m) > 0 ? h.num(s0.m) : 5) * 60000, end = 0, int = null, big = h.el('div', {class: 'big-out', style: 'font-size:clamp(48px,15vw,84px);font-variant-numeric:tabular-nums'});
     function show(){ var s = Math.max(0, Math.ceil(left / 1000)); big.textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0'); }
     function ring(){ try { var A = new (window.AudioContext || window.webkitAudioContext)(); for (var i = 0; i < 6; i++) { var os = A.createOscillator(), g = A.createGain(), t = A.currentTime + i * .45; os.frequency.value = i % 2 ? 880 : 1046; g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.35, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .4); os.connect(g).connect(A.destination); os.start(t); os.stop(t + .42); } } catch(e){} if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]); }
     function tick(){ left = end - Date.now(); if (left <= 0) { left = 0; clearInterval(int); int = null; go.textContent = '▶ Start'; ring(); big.style.color = 'var(--acc)'; } show(); }
@@ -84,7 +84,7 @@ add({id: 'timer', name: 'Countdown timer', cat: 'time', ic: '⏲️', aud: 'csw'
     function set(m){ clearInterval(int); int = null; left = m * 60000; st.set({m: m}); go.textContent = '▶ Start'; big.style.color = ''; show(); }
     var custom = h.el('input', {type: 'text', inputmode: 'decimal', placeholder: 'Minutes', 'aria-label': 'Minutes'}); custom.addEventListener('change', function(){ var m = h.num(custom.value); if (m > 0) set(m); });
     root.append(h.el('div', {class: 'box'}, big, h.el('div', {class: 'seg', style: 'margin:8px 0'}, [1, 3, 5, 10, 15, 25, 30, 60].map(function(m){ return h.el('button', {type: 'button', text: m + ' min', onclick: function(){ set(m); }}); })), h.el('div', {class: 'inp'}, custom, h.el('em', {text: 'minutes'})), h.el('div', {class: 'btns'}, go, h.el('button', {class: 'btn g', type: 'button', text: 'Reset', onclick: function(){ set(st.get().m || 5); }}))));
-    show();
+    show(); if (s0.go) go.click();
   }});
 
 add({id: 'time-calculator', name: 'Hours and minutes calculator', cat: 'time', ic: '🕐', aud: 'sw', kw: 'add time hours minutes calculator total time duration sum video length',

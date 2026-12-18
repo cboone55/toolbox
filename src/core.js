@@ -82,7 +82,10 @@ function num(v){ if (typeof v === 'number') return v; if (v == null) return NaN;
 function store(id){
   var k = 'tb.o.' + id;
   return {
-    get: function(){ try { return JSON.parse(localStorage.getItem(k)) || {}; } catch(e){ return {}; } },
+    get: function(){ var o; try { o = JSON.parse(localStorage.getItem(k)) || {}; } catch(e){ o = {}; }
+      /* values handed in by the smart box or a shared link (?r=6&y=5) win over what was saved */
+      if (TB.preFor && TB.preFor.id === id) { var p = TB.preFor.o, x; for (x in p) o[x] = p[x]; }
+      return o; },
     set: function(o){ try { localStorage.setItem(k, JSON.stringify(o)); } catch(e){} }
   };
 }
@@ -161,7 +164,10 @@ function defaults(fields, saved){
   var o = {};
   (fields || []).forEach(function(f){
     var d = typeof f.d === 'function' ? f.d() : f.d;
-    o[f.k] = (f.keep !== false && saved && f.k in saved && f.t !== 'area') ? saved[f.k] : d;
+    var pre = TB.preFor && saved && TB.preFor.o && f.k in TB.preFor.o;
+    var v = (pre || (f.keep !== false && saved && f.k in saved && f.t !== 'area')) ? saved[f.k] : d;
+    if (pre && typeof v === 'string') { if (typeof d === 'boolean') v = v === '1' || v === 'true'; else if (typeof d === 'number' && v.trim() !== '' && isFinite(+v)) v = +v; }
+    o[f.k] = v;
   });
   return o;
 }
@@ -271,9 +277,22 @@ R.calc = function(root, d){
     res.replaceChildren(stats(r));
   }
   root.appendChild(el('div', {class: 'box'}, form(d.fields, o, debounce(run, 60), st)));
-  root.appendChild(el('div', {class: 'box', 'aria-live': 'polite'}, res));
+  root.appendChild(el('div', {class: 'box', 'aria-live': 'polite'}, res, shareRow(d, o)));
   run();
 };
+/* A link that opens this tool with these exact numbers filled in: for sending to a friend, a class or yourself. */
+function linkFor(id, o, fields){
+  var q = [];
+  (fields || []).forEach(function(f){ var v = o[f.k]; if (v == null || v === '' || f.t === 'file') return; if (typeof v === 'boolean') v = v ? 1 : 0; if (String(v).length > 400) return; q.push(encodeURIComponent(f.k) + '=' + encodeURIComponent(v)); });
+  return location.origin + TB.base + '/' + id + '/' + (q.length ? '?' + q.join('&') : '');
+}
+TB.linkFor = linkFor;
+function shareRow(d, o){
+  return el('div', {class: 'share-row'}, el('button', {class: 'btn g sm', type: 'button', text: '🔗 Copy a link to these numbers', onclick: function(){
+    var u = linkFor(d.id, o, d.fields || d.opts);
+    if (touch && navigator.share) navigator.share({title: d.name, url: u}).catch(function(){}); else copy(u, 'Link copied');
+  }}));
+}
 
 /* gen: pick options, get something new each tap */
 R.gen = function(root, d){
@@ -407,6 +426,13 @@ function favBtn(id){
   return b;
 }
 
+/* ---------- bottom tab bar: light up where you are ---------- */
+function markTab(){
+  var p = location.pathname, sq = location.search, t = p === TB.base + '/' || p === TB.base + '/index.html' ? (/[?&]saved/.test(sq) ? 'saved' : /[?&]s\b/.test(sq) ? 'search' : 'home') : p.indexOf(TB.base + '/c/') === 0 ? 'browse' : '';
+  document.querySelectorAll('.tabbar a').forEach(function(a){ if (a.getAttribute('data-tab') === t) a.setAttribute('aria-current', 'page'); });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', markTab); else markTab();
+
 /* ---------- app: offline copy and Add to Home Screen ---------- */
 TB.standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 if (TB.standalone) document.documentElement.classList.add('app');
@@ -432,12 +458,28 @@ TB.getApp = function(){
 };
 
 /* ---------- mount + home search ---------- */
-TB.mount = function(id){
-  var d = TB.defs[id], root = document.getElementById('tool');
-  if (!d || !root) return;
+var NOPRE = {q: 1, s: 1, shared: 1, nosw: 1, full: 1, utm_source: 1, utm_medium: 1, utm_campaign: 1, fbclid: 1, gclid: 1};
+/* Draw a tool into any box, with optional values filled in (o) and text put in (input). Used by tool pages and the smart box. */
+TB.place = function(root, id, o, input){
+  var d = TB.defs[id]; if (!d || !root) return false;
+  TB.preFor = o && Object.keys(o).length ? {id: id, o: o} : null;
   root.replaceChildren();
   try { R[d.type](root, d); }
   catch(e){ root.appendChild(el('p', {class: 'err', text: 'This tool could not start in this browser: ' + e.message})); }
+  TB.preFor = null;
+  if (input) {
+    var ta = [].filter.call(root.querySelectorAll('textarea, input[type=text], input:not([type])'), function(e){ return !e.readOnly && !e.disabled && !e.closest('.hide'); })[0];
+    if (ta) { ta.value = input; ta.dispatchEvent(new Event('input', {bubbles: true})); ta.dispatchEvent(new Event('change', {bubbles: true})); }
+  }
+  return true;
+};
+TB.mount = function(id){
+  var d = TB.defs[id], root = document.getElementById('tool');
+  if (!d || !root) return;
+  var pre = {}, input = null;
+  try { new URLSearchParams(location.search).forEach(function(v, k){ if (k === 'in') input = v; else if (!NOPRE[k]) pre[k] = v; }); } catch(e){}
+  if (TB.pre) for (var k in TB.pre) if (!(k in pre)) pre[k] = TB.pre[k];
+  TB.place(root, id, Object.keys(pre).length ? pre : null, input);
   var h1 = document.querySelector('main h1');
   if (h1 && !document.querySelector('.fav')) h1.parentNode.insertBefore(el('div', {class: 'favrow'}, favBtn(id)), h1.nextSibling);
   if (location.hash === '#in') { try { history.replaceState(null, '', location.pathname + location.search); } catch(e){} setTimeout(function(){ handIn(root); }, 60); }
@@ -486,6 +528,7 @@ TB.home = function(){
       convBox.parentNode.classList.toggle('hide', !convBox.children.length);
     }
     empty.classList.toggle('hide', shown > 0 || !words.length);
+    document.body.classList.toggle('searching', !!words.length || aud !== 'a');
     var mine = document.getElementById('mine'); if (mine) mine.classList.toggle('hide', !!words.length || !mine.querySelector('.tc'));
   }
   TB.homeApply = apply;
@@ -507,6 +550,11 @@ TB.home = function(){
     var g = mine.querySelector('.grid'), sv = TB.saved(), ids = sv.concat(TB.recent().filter(function(x){ return sv.indexOf(x) < 0; })).slice(0, 8);
     ids.forEach(function(id){ var c = document.querySelector('section.cat a.tc[href="' + TB.base + '/' + id + '/"]'); if (c) { var k = c.cloneNode(true); if (sv.indexOf(id) >= 0) k.classList.add('star'); g.appendChild(k); } });
     mine.classList.toggle('hide', !g.children.length);
+  }
+  if (location.search.indexOf('saved') >= 0 && mine) {
+    document.body.classList.add('saved-view'); mine.classList.remove('hide');
+    var mh = mine.querySelector('h2'); if (mh) mh.textContent = 'Saved and recent';
+    if (!mine.querySelector('.tc')) mine.appendChild(el('p', {class: 'empty', text: 'Nothing here yet. Open any tool and tap ☆ Save, and it will wait for you here. Tools you use show up here too.'}));
   }
   var p = new URLSearchParams(location.search);
   if (p.get('q')) { q.value = p.get('q'); loadConv(); }

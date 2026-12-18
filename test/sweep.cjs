@@ -20,6 +20,8 @@ function pickFiles(acc, multi){
   else f = multi ? ['small.jpg', 't3.pdf'] : ['small.jpg'];
   return f.map(x => T + x);
 }
+// Tools that need a particular kind of file: a PDF with form boxes, a PDF big enough to shrink.
+const FIX = {'fill-pdf-form': ['form.pdf'], 'compress-pdf': ['photos.pdf']};
 const BAD = /\bNaN\b|Infinity|undefined|\[object Object\]|could not start/;
 async function test(ctx, id){
   const p = await ctx.newPage(), errs = [];
@@ -55,7 +57,7 @@ async function test(ctx, id){
       if (!t.trim()) r.issues.push('empty');
     } else if (d.type === 'file') {
       const inp = await p.$('#tool input[type=file]'), acc = await inp.getAttribute('accept'), multi = await inp.evaluate(x => x.multiple);
-      const files = pickFiles(acc, multi); r.files = files.map(x => x.replace(T, ''));
+      const files = FIX[id] ? FIX[id].map(x => T + x) : pickFiles(acc, multi); r.files = files.map(x => x.replace(T, ''));
       await inp.setInputFiles(files); await p.waitForTimeout(800);
       let state;
       for (let k = 0; k < 60; k++) {
